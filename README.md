@@ -2,8 +2,8 @@
 
 给《杀戮尖塔 2》的**游戏历史记录页面**（图鉴 → 历史记录）加一个删除按钮，用来删掉当前正在查看的那一局记录。
 
-- 游戏版本：`v0.113.1`（`public-beta`）
-- 依赖：[STS2-RitsuLib](https://github.com/BAKAOLC/STS2-RitsuLib) `0.6.15+`
+- 游戏版本：`v0.114.0`（编译 + 契约自检通过；`min_game_version` 仍为 `0.113.1`，理论兼容 0.113.1+）
+- 依赖：**无**（只用游戏本体自带的 Harmony，不需要任何基础库）
 - 许可证：MIT
 
 ## 功能
@@ -16,8 +16,7 @@
 
 ## 安装（玩家）
 
-1. 安装 [STS2-RitsuLib](https://github.com/BAKAOLC/STS2-RitsuLib/releases)（Steam 工坊或 releases 均可）。
-2. 把 `HistoryDeleter.dll` 和 `HistoryDeleter.json` 放进：
+1. 把 `HistoryDeleter.dll` 和 `HistoryDeleter.json` 放进：
 
    ```
    <游戏目录>\mods\HistoryDeleter\
@@ -29,7 +28,7 @@
 
 ## 构建（开发者）
 
-前置：.NET SDK 9+、游戏本体、NuGet 源可访问（用于还原 `STS2.RitsuLib`）。
+前置：.NET SDK 9+、游戏本体。项目不引用任何 NuGet 包（`sts2.dll` / `0Harmony.dll` / `GodotSharp.dll` 全部直接引用游戏目录），可离线构建。
 
 ```powershell
 ./build.ps1
@@ -37,8 +36,8 @@
 
 或者直接用 MSBuild。`Sts2Dir` 的解析优先级：
 
-1. `HistoryDeleter/Local.props`（本机覆盖，已在 `.gitignore` 中忽略）
-2. `-p:Sts2Dir="<游戏目录>"`
+1. 命令行 `-g` / `-Sts2Dir "<游戏目录>"`（或 MSBuild `-p:Sts2Dir="..."`）
+2. `HistoryDeleter/Local.props`（本机覆盖，已在 `.gitignore` 中忽略）
 3. 环境变量 `STS2_DIR`
 4. Steam 默认路径 `C:\Program Files (x86)\Steam\steamapps\common\Slay the Spire 2`
 
@@ -52,14 +51,34 @@ cd ..
 ./build.ps1
 ```
 
-其它开关：
+`build.ps1` 支持通过短参数自由组合行为（省略动作参数时默认等同于 `-d`）：
+
+| 短参数 | 完整参数 | 说明 |
+| --- | --- | --- |
+| `-b` | `-Build` | 仅构建，不写游戏目录、不推送（兼容旧参数 `-SkipDeploy`） |
+| `-d` | `-Deploy` | 构建并部署到 `<游戏目录>\mods\HistoryDeleter\`（默认） |
+| `-s` | `-Stage` | 构建并同步产物到创意工坊 `content\` 目录（不推送） |
+| `-p` | `-Publish` | 构建、同步产物并通过 `ModUploader` 推送到 Steam 创意工坊（默认 `Release`） |
+| `-k` | `-Check` | 运行 `tools/ContractCheck` 契约自检（可单独或组合使用） |
+| `-r` / `-c` | `-Release` / `-Configuration` | 切换 `Release` / `Debug` 配置 |
+| `-g` | `-Sts2Dir` | 指定游戏安装目录 |
+| `-w` / `-u` | `-WorkshopDir` / `-UploaderPath` | 指定创意工坊目录 / `ModUploader.exe` 路径（默认自动发现） |
+| `-i` / `-m` | `-WorkshopId` / `-ChangeNote` | 显式指定 Item ID / 同步前更新 `workshop.json` 的 `changeNote` |
+| `-n` / `-y` | `-DryRun` / `-Yes` | 演练预览命令（不改文件不上传） / 跳过推送前确认提示 |
+| `-h` | `-Help` | 查看完整帮助与示例 |
+
+常用示例：
 
 ```powershell
-./build.ps1 -Sts2Dir "D:\Steam\steamapps\common\Slay the Spire 2"
-./build.ps1 -SkipDeploy        # 只编译，不写游戏目录（CI 用）
+./build.ps1 -b                             # 仅构建（CI 用）
+./build.ps1 -d -r                          # Release 构建并部署到游戏目录
+./build.ps1 -s -r                          # Release 构建并同步到 workshop content（不推送）
+./build.ps1 -p -m "0.1.2: 修复问题"        # Release 构建、更新变更说明并推送到 Steam 创意工坊
+./build.ps1 -k -d -p -n                    # 演练自检 + 构建 + 部署 + 推送（只打印命令）
+./build.ps1 -g "D:\Steam\steamapps\common\Slay the Spire 2" -d
 ```
 
-编译产物会自动复制到 `<游戏目录>\mods\HistoryDeleter\`。
+部署时，编译产物会自动复制到 `<游戏目录>\mods\HistoryDeleter\`。
 
 > mod 目录里的 DLL 文件名必须等于 manifest 的 `id`（游戏按 `<id>.dll` 加载），所以程序集名固定为 `HistoryDeleter`。
 
@@ -88,7 +107,7 @@ Windows 上 `user://` 即 `%APPDATA%\SlayTheSpire2`。
 
 - 页面类是 `MegaCrit.Sts2.Core.Nodes.Screens.RunHistoryScreen.NRunHistory`。
 - 它用私有 `List<string> _runNames` + `int _index` 维护游标，`RefreshAndSelectRun(int)` 刷新详情。
-- mod 用 RitsuLib 的补丁框架（`IPatchMethod`）挂两个 Postfix：
+- mod 用 Harmony（游戏随包自带的 `0Harmony.dll`）挂两个 Postfix：
   - `NRunHistory._Ready` → 添加按钮；
   - `NRunHistory.OnSubmenuOpened` → 重置按钮状态（实例会被复用）。
 - 通过反射读写上述私有成员，删除文件后同步内存列表与游标。
@@ -200,12 +219,12 @@ private const float OffsetBottom= -172f;
 ├─ HistoryDeleter/
 │  ├─ HistoryDeleter.csproj
 │  ├─ Local.props.example      # 复制为 Local.props 填本机游戏路径（后者不入库）
-│  ├─ HistoryDeleter.json      # mod manifest（id / 依赖 RitsuLib）
+│  ├─ HistoryDeleter.json      # mod manifest（id / 无额外依赖）
 │  └─ src/
-│     ├─ Entry.cs                       # [ModInitializer] 入口，创建 RitsuLib patcher
+│     ├─ Entry.cs                       # [ModInitializer] 入口，创建 Harmony 并打补丁
 │     ├─ RunHistoryAccess.cs            # 反射访问 _runNames / _index / RefreshAndSelectRun / _stack
 │     ├─ RunHistoryDeleteService.cs     # 走 ISaveStore 删除 .run + .run.backup
-│     ├─ Patches/RunHistoryPatches.cs   # 2 个 IPatchMethod
+│     ├─ Patches/RunHistoryPatches.cs   # 2 个 Harmony Postfix
 │     └─ Ui/
 │        ├─ DeleteRunButton.cs          # 原版按钮复用、悬浮动画、确认弹窗、删除后刷新
 │        ├─ ModLoc.cs                   # 运行时合并弹窗文案到 main_menu_ui
@@ -227,7 +246,7 @@ $env:STS2_DIR = "D:\Steam\steamapps\common\Slay the Spire 2"; dotnet run
 
 覆盖范围：历史页私有字段/方法、`SaveManager._saveStore`、`ISaveStore`、`NGenericPopup` / `NModalContainer`、`LocManager` / `LocTable`、`NDeleteProfileButton.OnFocus/OnUnfocus`、`MegaLabel.SetTextAutoSize`。
 
-对 `sts2.dll` v0.113.1 的结果为 32/32 通过。
+对 `sts2.dll` v0.114.0 的结果为 32/32 通过（v0.111.1 引用程序集上同样 32/32）。
 
 反编译游戏源码（进一步排查时用，需要 `ilspycmd`）：
 
@@ -245,6 +264,10 @@ ilspycmd -p -o <输出目录> --nested-directories "<游戏目录>\data_sts2_win
   4. 复用的原版删档按钮被设为 `MouseFilter=Ignore` + `FocusMode=None`，永远收不到点击。
 - 本项目与 Mega Crit 无关。使用本 mod 造成的数据丢失由使用者自行承担。
 
+## 变更日志
+
+- **0.1.1** — 移除 `STS2-RitsuLib` 依赖：补丁改用游戏自带的 Harmony，日志改用游戏自带 `Logger`，构建不再需要任何 NuGet 包；已针对游戏 `v0.114.0` 重新编译并通过契约自检。
+- **0.1.0** — 首个版本：历史记录页面删除按钮（复用原版「删除存档」按钮的样式与悬浮动画）、原生确认弹窗、同时删除 `.run` 与 `.run.backup`（含 Steam 云副本）。
 ## License
 
 [MIT](LICENSE)

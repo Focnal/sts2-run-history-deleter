@@ -7,3 +7,6 @@ Local.props
 *.user
 *.suo
 *.pck
+
+ModUploader*/
+workshop/

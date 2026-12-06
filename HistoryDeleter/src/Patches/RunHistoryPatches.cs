@@ -1,44 +1,39 @@
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Nodes.Screens.RunHistoryScreen;
 using Mono.Sts2.HistoryDeleter.Ui;
-using STS2RitsuLib.Patching.Models;
 
 namespace Mono.Sts2.HistoryDeleter.Patches;
 
-/// <summary>Adds the delete button once the vanilla screen has bound all of its nodes.</summary>
-internal sealed class RunHistoryReadyPatch : IPatchMethod
+/// <summary>
+/// Adds the delete button once the vanilla screen has bound all of its nodes.
+/// </summary>
+[HarmonyPatch(typeof(NRunHistory), "_Ready")]
+internal static class RunHistoryReadyPatch
 {
-    public static string PatchId => "history_deleter/run_history_ready";
+    /// <summary>Skip quietly when the target disappears in a future game build.</summary>
+    private static bool Prepare()
+    {
+        return AccessTools.Method(typeof(NRunHistory), "_Ready") != null;
+    }
 
-    public static string Description => "Run history: add the delete button to NRunHistory._Ready";
-
-    public static bool IsCritical => true;
-
-    public static ModPatchTarget[] GetTargets() =>
-    [
-        new(typeof(NRunHistory), "_Ready"),
-    ];
-
-    public static void Postfix(NRunHistory __instance)
+    private static void Postfix(NRunHistory __instance)
     {
         DeleteRunButton.Install(__instance);
     }
 }
 
-/// <summary>Resets the button state whenever the screen is opened again (instances can be reused).</summary>
-internal sealed class RunHistoryOpenedPatch : IPatchMethod
+/// <summary>
+/// Resets the button state whenever the screen is opened again (instances can be reused).
+/// </summary>
+[HarmonyPatch(typeof(NRunHistory), "OnSubmenuOpened")]
+internal static class RunHistoryOpenedPatch
 {
-    public static string PatchId => "history_deleter/run_history_opened";
+    private static bool Prepare()
+    {
+        return AccessTools.Method(typeof(NRunHistory), "OnSubmenuOpened") != null;
+    }
 
-    public static string Description => "Run history: reset the delete button on OnSubmenuOpened";
-
-    public static bool IsCritical => false;
-
-    public static ModPatchTarget[] GetTargets() =>
-    [
-        new(typeof(NRunHistory), "OnSubmenuOpened"),
-    ];
-
-    public static void Postfix(NRunHistory __instance)
+    private static void Postfix(NRunHistory __instance)
     {
         DeleteRunButton.ResetVisual(__instance);
     }

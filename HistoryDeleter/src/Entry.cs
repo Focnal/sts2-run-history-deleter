@@ -1,15 +1,15 @@
 using System.Reflection;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
-using Mono.Sts2.HistoryDeleter.Patches;
-using STS2RitsuLib;
-using STS2RitsuLib.Interop;
-using STS2RitsuLib.Patching.Core;
 
 namespace Mono.Sts2.HistoryDeleter;
 
 /// <summary>
 /// Mod entry point. The game calls <see cref="Initialize"/> through <see cref="ModInitializerAttribute"/>.
+///
+/// No framework dependency is needed: Harmony ships with the game (<c>0Harmony.dll</c>) and the logger
+/// used here is the game's own <see cref="Logger"/>.
 /// </summary>
 [ModInitializer(nameof(Initialize))]
 public static class Entry
@@ -20,23 +20,28 @@ public static class Entry
 
     public static void Initialize()
     {
-        Logger = RitsuLibFramework.CreateLogger(ModId);
+        Logger = new Logger(ModId, LogType.Generic);
         Logger.Info("initializing");
 
-        var assembly = Assembly.GetExecutingAssembly();
-        // Registers this assembly with RitsuLib so CLR attribute based registration would work too.
-        ModTypeDiscoveryHub.RegisterModAssembly(ModId, assembly);
+        if (!RunHistoryAccess.IsAvailable)
+        {
+            Logger.Error(
+                "run history internals were not found; the game build probably changed. Mod stays idle.");
+            return;
+        }
 
-        var patcher = RitsuLibFramework.CreatePatcher(ModId, "run_history");
-        patcher.RegisterPatch<RunHistoryReadyPatch>();
-        patcher.RegisterPatch<RunHistoryOpenedPatch>();
-        RitsuLibFramework.ApplyRequiredPatcher(patcher, OnCriticalPatchFailure);
+        try
+        {
+            var harmony = new Harmony(ModId);
+            harmony.PatchAll(Assembly.GetExecutingAssembly());
+            Logger.Info($"patched {harmony.GetPatchedMethods().Count()} method(s)");
+        }
+        catch (Exception ex)
+        {
+            // A missing target must not take the whole game down; the button simply will not appear.
+            Logger.Error($"patch application failed: {ex.GetBaseException().Message}");
+        }
 
-        Logger.Info($"ready (run history access available: {RunHistoryAccess.IsAvailable})");
-    }
-
-    private static void OnCriticalPatchFailure()
-    {
-        Logger.Error("required patch could not be applied; the delete button stays unavailable.");
+        Logger.Info("ready");
     }
 }
